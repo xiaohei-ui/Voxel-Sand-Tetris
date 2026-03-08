@@ -117,16 +117,20 @@ function createInitialState() {
     title: "砂冢方阵",
     mode: "ready",
     ruinLevel: 1,
+    level: 1,
     score: 0,
     chain: 0,
     chainTimer: 0,
     pressure: 10,
     stability: "safe",
     stabilityLabel: "稳固",
+    dangerZone: false,
     goalProgress: 0,
     goalTotal: 6,
     consumeCount: 0,
+    linesCleared: 0,
     board: createEmptyBoard(),
+    boardColor: createValueGrid(null),
     erosionTimers: createValueGrid(0),
     sandRest: createValueGrid(0),
     boardKinds: { solid: 0, eroding: 0, sand: 0, packed: 0, consumed: 0 },
@@ -157,6 +161,17 @@ function shiftGridAfterRowRemoval(grid, rowSet, filler) {
   }
   return nextGrid;
 }
+
+// Dune-inspired premium mineral colors
+const PIECE_COLORS = {
+  I: { hex: 0xdcd6ca, name: "alabaster" },
+  O: { hex: 0x453f3c, name: "basalt" },
+  T: { hex: 0xb36449, name: "terracotta" },
+  S: { hex: 0x69876c, name: "jade" },
+  Z: { hex: 0xc99b69, name: "sandstone" },
+  L: { hex: 0xb37a40, name: "amber" },
+  J: { hex: 0x637082, name: "slate" },
+};
 
 function rotateMatrix(matrix, direction) {
   const size = matrix.length;
@@ -268,6 +283,7 @@ export function createSandTetrisGame() {
       Math.min(96, 8 + occupiedRatio * 100 + stackRatio * 48 + unstableRatio * 22 + state.chain * 5),
     );
     state.pressure = pressure;
+    state.dangerZone = topFilledRow !== -1 && topFilledRow <= 4;
 
     if (pressure >= 78) {
       state.stability = "critical";
@@ -292,6 +308,14 @@ export function createSandTetrisGame() {
     updateGhost();
     if (collides(state.activePiece.matrix, state.activePiece.x, state.activePiece.y)) {
       endGame();
+    }
+  }
+
+  function updateLevel() {
+    const newLevel = 1 + Math.floor(state.linesCleared / 3);
+    if (newLevel > state.level) {
+      state.level = newLevel;
+      pushEvent(`突破第 ${state.level} 层封印，沙流加速！`);
     }
   }
 
@@ -393,6 +417,7 @@ export function createSandTetrisGame() {
 
   function mergeActivePiece() {
     if (!state.activePiece) return;
+    const pieceType = state.activePiece.type;
     state.activePiece.matrix.forEach((row, rowIndex) => {
       row.forEach((value, colIndex) => {
         if (!value) return;
@@ -400,6 +425,7 @@ export function createSandTetrisGame() {
         const boardY = state.activePiece.y + rowIndex;
         if (boardY >= 0 && boardY < BOARD_ROWS && boardX >= 0 && boardX < BOARD_COLS) {
           state.board[boardY][boardX] = "solid";
+          state.boardColor[boardY][boardX] = pieceType;
           state.erosionTimers[boardY][boardX] = 0;
           state.sandRest[boardY][boardX] = 0;
         }
@@ -564,11 +590,13 @@ export function createSandTetrisGame() {
     };
     state.lastConsumeRows = rows.length;
     state.consumeCount += rows.length;
+    state.linesCleared += rows.length;
     state.goalProgress = Math.min(state.consumeCount, state.goalTotal);
     state.chain = state.chainTimer > 0 ? state.chain + 1 : 1;
     state.chainTimer = CHAIN_WINDOW_MS;
-    state.score += 100 * rows.length + Math.max(0, state.chain - 1) * 120;
+    state.score += 100 * rows.length + Math.max(0, state.chain - 1) * 120 + state.level * 10;
     pushEvent(`祭坛吞没 ${rows.length} 层沙格，连锁提升到 x${state.chain}。`);
+    updateLevel();
     return true;
   }
 
@@ -576,11 +604,12 @@ export function createSandTetrisGame() {
     if (!state.consume) return;
     const rowSet = new Set(state.consume.rows);
     state.board = shiftGridAfterRowRemoval(state.board, rowSet, null);
+    state.boardColor = shiftGridAfterRowRemoval(state.boardColor, rowSet, null);
     state.erosionTimers = shiftGridAfterRowRemoval(state.erosionTimers, rowSet, 0);
     state.sandRest = shiftGridAfterRowRemoval(state.sandRest, rowSet, 0);
     state.consume = null;
     state.ruinLevel = 1 + Math.floor(state.consumeCount / 3);
-    state.fallInterval = Math.max(220, FALL_INTERVAL_MS - Math.floor(state.consumeCount / 2) * 24);
+    state.fallInterval = Math.max(180, FALL_INTERVAL_MS - state.level * 40);
     scanForErosion("consume");
     tryAdvanceBoardState();
   }
@@ -855,14 +884,17 @@ export function createSandTetrisGame() {
       title: state.title,
       mode: state.mode,
       ruinLevel: state.ruinLevel,
+      level: state.level,
       score: state.score,
       chain: state.chain,
       pressure: state.pressure,
       stability: state.stability,
       stabilityLabel: state.stabilityLabel,
+      dangerZone: state.dangerZone,
       goalProgress: state.goalProgress,
       goalTotal: state.goalTotal,
       consumeCount: state.consumeCount,
+      linesCleared: state.linesCleared,
       boardKinds: { ...state.boardKinds },
       waitingForSpawn: state.waitingForSpawn,
       fallInterval: state.fallInterval,
@@ -871,15 +903,16 @@ export function createSandTetrisGame() {
       eventLog: state.eventLog.slice(0, 5),
       activePiece: state.activePiece
         ? {
-            type: state.activePiece.type,
-            x: state.activePiece.x,
-            y: state.activePiece.y,
-            ghostY: state.ghostY,
-            matrix: state.activePiece.matrix.map((row) => [...row]),
-          }
+          type: state.activePiece.type,
+          x: state.activePiece.x,
+          y: state.activePiece.y,
+          ghostY: state.ghostY,
+          matrix: state.activePiece.matrix.map((row) => [...row]),
+        }
         : null,
       consume: state.consume ? { rows: [...state.consume.rows], timer: state.consume.timer } : null,
       board: state.board.map((row) => row.map((cell) => cell || "empty")),
+      boardColor: state.boardColor.map((row) => [...row]),
       nextNote: PIECES[state.nextQueue[0]]?.note || "观察井内地形，再决定是否暂存。",
       holdNote: state.holdType ? PIECES[state.holdType].note : "暂存区为空，适合保留高风险砖型。",
     };
@@ -906,12 +939,12 @@ export function createSandTetrisGame() {
       nextQueue: state.nextQueue.slice(0, 3),
       activePiece: state.activePiece
         ? {
-            type: state.activePiece.type,
-            x: state.activePiece.x,
-            y: state.activePiece.y,
-            ghostY: state.ghostY,
-            shape: state.activePiece.matrix,
-          }
+          type: state.activePiece.type,
+          x: state.activePiece.x,
+          y: state.activePiece.y,
+          ghostY: state.ghostY,
+          shape: state.activePiece.matrix,
+        }
         : null,
       board: state.board.map((row) => row.map((cell) => cell || "empty")),
       eventLog: state.eventLog.slice(0, 3),
@@ -942,6 +975,7 @@ export function createSandTetrisGame() {
     getTextState,
     kindDescriptions: KIND_DESCRIPTIONS,
     pieceCatalog: PIECES,
+    pieceColors: PIECE_COLORS,
     board: {
       cols: BOARD_COLS,
       rows: BOARD_ROWS,

@@ -12,16 +12,30 @@
 
       <div class="metric-grid">
         <article class="metric-card">
-          <span>模式</span>
-          <strong>{{ modeLabel }}</strong>
+          <span>Level</span>
+          <strong class="val-safe">{{ snapshot.level }}</strong>
         </article>
         <article class="metric-card">
           <span>得分</span>
           <strong>{{ paddedScore }}</strong>
         </article>
-        <article class="metric-card">
+      </div>
+
+      <div class="progress-container">
+        <div class="progress-header">
           <span>压强</span>
-          <strong>{{ snapshot.pressure }}%</strong>
+          <span :class="`val-${snapshot.stability}`">{{ snapshot.pressure }}%</span>
+        </div>
+        <div class="progress-track">
+          <div :class="['progress-fill', `progress-fill--${snapshot.stability}`]"
+            :style="{ width: snapshot.pressure + '%' }"></div>
+        </div>
+      </div>
+
+      <div class="metric-grid">
+        <article class="metric-card">
+          <span>模式</span>
+          <strong>{{ modeLabel }}</strong>
         </article>
         <article class="metric-card">
           <span>稳定度</span>
@@ -48,7 +62,8 @@
       </article>
     </aside>
 
-    <section class="play-panel play-panel--board">
+    <!-- Center Stage -->
+    <main class="app-main">
       <div class="board-head">
         <div>
           <span class="panel-head__eyebrow">Ritual Chamber</span>
@@ -60,48 +75,53 @@
         </div>
       </div>
 
-      <GameScene :game="game" :state="snapshot" />
+      <div style="position: relative;">
+        <!-- Combo popup overlay -->
+        <transition name="combo-fade">
+          <div v-if="snapshot.chain >= 2 && snapshot.consume" class="combo-overlay">
+            <span class="combo-text">{{ snapshot.chain }}连击</span>
+          </div>
+        </transition>
+
+        <GameScene :game="game" :state="snapshot" :class="{ 'scene-shell--danger': snapshot.dangerZone }" />
+      </div>
 
       <div class="control-strip">
         <span class="control-pill"><kbd>A</kbd><kbd>D</kbd> 平移</span>
-        <span class="control-pill"><kbd>W</kbd><kbd>Q</kbd> 旋转</span>
         <span class="control-pill"><kbd>S</kbd> 软降</span>
-        <span class="control-pill"><kbd>Space</kbd> 硬降</span>
-        <span class="control-pill"><kbd>Shift</kbd> 暂存</span>
-        <span class="control-pill"><kbd>F</kbd> 全屏</span>
+        <span class="control-pill"><kbd>W</kbd> 顺转</span>
+        <span class="control-pill"><kbd>Q</kbd> 逆转</span>
+        <span class="control-pill"><kbd>Space</kbd> 快速下落</span>
+        <span class="control-pill"><kbd>Shift</kbd> 暂存方块</span>
       </div>
-    </section>
+    </main>
 
     <aside class="play-panel play-panel--side">
-      <article class="info-card">
+      <article class="info-card" style="margin-top: 0">
         <div class="info-card__head">
-          <span>下一块</span>
-          <strong>{{ snapshot.nextQueue[0] || "-" }}</strong>
+          <span>接下来预测</span>
         </div>
-        <div class="piece-preview">
-          <div class="piece-preview__grid">
-            <span
-              v-for="(cell, index) in flattenMatrix(matrixFor(snapshot.nextQueue[0]))"
-              :key="`next-${index}`"
-              :class="['piece-preview__cell', { 'piece-preview__cell--filled': cell }]"
-            ></span>
+        <div class="next-queue">
+          <div v-for="(type, idx) in snapshot.nextQueue" :key="`nq-${idx}`"
+            :class="['next-queue-item', { 'next-queue-item--primary': idx === 0 }]">
+            <span :class="['piece-type-label', `color-${type}`]">{{ type }}</span>
+            <div class="piece-preview__grid" style="flex: 1">
+              <span v-for="(cell, cIdx) in flattenMatrix(matrixFor(type))" :key="`cell-${cIdx}`"
+                :class="['piece-preview__cell', cell ? `piece-preview__cell--filled fill-${type}` : '']"></span>
+            </div>
           </div>
         </div>
-        <p>{{ snapshot.nextNote }}</p>
       </article>
 
       <article class="info-card">
         <div class="info-card__head">
-          <span>暂存</span>
-          <strong>{{ snapshot.holdType || "空" }}</strong>
+          <span>暂存区</span>
+          <strong :class="`color-${snapshot.holdType}`">{{ snapshot.holdType || "空" }}</strong>
         </div>
         <div class="piece-preview">
           <div class="piece-preview__grid">
-            <span
-              v-for="(cell, index) in flattenMatrix(matrixFor(snapshot.holdType))"
-              :key="`hold-${index}`"
-              :class="['piece-preview__cell', { 'piece-preview__cell--filled': cell }]"
-            ></span>
+            <span v-for="(cell, index) in flattenMatrix(matrixFor(snapshot.holdType))" :key="`hold-${index}`"
+              :class="['piece-preview__cell', cell ? `piece-preview__cell--filled fill-${snapshot.holdType}` : '']"></span>
           </div>
         </div>
         <p>{{ snapshot.holdNote }}</p>
